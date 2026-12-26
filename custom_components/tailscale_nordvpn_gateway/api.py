@@ -6,7 +6,7 @@ from contextlib import aclosing
 from typing import Any
 
 from aiohasupervisor import SupervisorError
-from aiohasupervisor.models import AddonsOptions, LogsOptions
+from aiohasupervisor.models import AddonsOptions
 from homeassistant.components.hassio import get_supervisor_client
 from homeassistant.core import HomeAssistant
 
@@ -91,10 +91,22 @@ class GatewayApi:
             raise GatewayApiError(f"Cannot restart gateway add-on: {err}") from err
 
     async def get_logs(self) -> str:
-        """Read the latest gateway add-on logs through the Supervisor client."""
+        """Read logs when the Home Assistant-bundled client supports app logs."""
+        addon_logs = getattr(self._client.addons, "addon_logs", None)
+        if addon_logs is None:
+            # Older Home Assistant releases bundle aiohasupervisor versions
+            # without an add-on log method. Do not fall back to deprecated
+            # direct HTTP requests with SUPERVISOR_TOKEN.
+            return ""
+
+        try:
+            from aiohasupervisor.models import LogsOptions
+        except ImportError:
+            return ""
+
         try:
             async with asyncio.timeout(30):
-                stream = await self._client.addons.addon_logs(
+                stream = await addon_logs(
                     self.app_slug, LogsOptions(no_colors=True), latest=True
                 )
                 async with aclosing(stream):
